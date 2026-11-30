@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrimerLab · 引物设计与核对</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path d="M9 4c0 6 14 6 14 12S9 22 9 28" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M23 4c0 6-14 6-14 12s14 6 14 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".45"/>
+      <path d="M11 9h10M11 15.5h10M11 22h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".65"/>
+    </svg>
+    <div class="brand-text">
+      <h1>PrimerLab</h1>
+      <p>引物查找 · 设计 · 核对</p>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="design">引物设计</button>
+    <button class="tab" data-tab="verify">引物核对</button>
+    <button class="tab" data-tab="library">引物库</button>
+    <button class="tab" data-tab="help">使用说明</button>
+  </nav>
+  <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">就绪</span></div>
+</header>
+
+<main>
+
+<!-- ==================== 引物设计 ==================== -->
+<section class="page" id="page-design">
+  <div class="panel">
+    <div class="panel-head">
+      <span class="step">1</span>
+      <h2>查找基因转录本</h2>
+      <span class="hint">输入基因名（如 IL6、GAPDH）或 RefSeq 登录号（如 NM_000600）</span>
+    </div>
+    <div class="searchbar">
+      <input id="gene" class="grow" placeholder="基因名称 或 登录号" autocomplete="off">
+      <select id="organism" class="org"></select>
+      <input id="organism-custom" class="org custom-org" hidden autocomplete="off"
+             placeholder="输入物种，如 Danio rerio">
+      <button id="btn-search" class="btn primary">检索转录本</button>
+    </div>
+    <div id="tx-list" class="tx-list"></div>
+    <div id="tx-empty" class="empty">检索后点击一条转录本，系统会自动抓取 CDS 与外显子结构并设计引物</div>
+  </div>
+
+  <div class="panel" id="panel-params" hidden>
+    <div class="panel-head">
+      <span class="step">2</span>
+      <h2>设计参数</h2>
+      <span class="chip accent" id="sel-acc"></span>
+      <span class="hint" id="sel-meta"></span>
+    </div>
+    <div class="params">
+      <label>目标区域
+        <select id="region">
+          <option value="cds">CDS 编码区（推荐）</option>
+          <option value="mrna">全 mRNA</option>
+          <option value="custom">自定义范围</option>
+        </select>
+      </label>
+      <label class="custom-range" hidden>起止位置
+        <span class="range"><input id="cstart" type="number" min="1" placeholder="起"><i>–</i><input id="cend" type="number" min="1" placeholder="止"></span>
+      </label>
+      <label>产物长度
+        <span class="range"><input id="prod_min" type="number" value="80"><i>–</i><input id="prod_max" type="number" value="200"><em>bp</em></span>
+      </label>
+      <label>引物长度
+        <span class="range"><input id="len_min" type="number" value="18"><i>–</i><input id="len_max" type="number" value="22"><em>nt</em></span>
+      </label>
+      <label>Tm 目标
+        <span class="range"><input id="tm_opt" type="number" value="60" step="0.5"><i>±</i><input id="tm_tol" type="number" value="2" step="0.5"><em>℃</em></span>
+      </label>
+      <label>GC 范围
+        <span class="range"><input id="gc_min" type="number" value="40"><i>–</i><input id="gc_max" type="number" value="60"><em>%</em></span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="require_exon" checked>
+        <span class="slider"></span>
+        <span>必须跨外显子连接</span>
+      </label>
+      <button id="btn-design" class="btn primary squeeze">重新设计</button>
+    </div>
+  </div>
+
+  <div class="panel" id="panel-result" hidden>
+    <div class="panel-head">
+      <span class="step">3</span>
+      <h2>候选引物</h2>
+      <span class="hint" id="result-note"></span>
+      <div class="spacer"></div>
+      <button id="btn-export-design" class="btn primary">导出 Excel 引物表</button>
+    </div>
+    <div id="result-list"></div>
+  </div>
+</section>
+
+<!-- ==================== 引物核对 ==================== -->
+<section class="page" id="page-verify" hidden>
+  <div class="panel">
+    <div class="panel-head">
+      <span class="step">1</span>
+      <h2>选择比对模板</h2>
+      <span class="hint">可以按基因载入转录本，也可以直接粘贴序列</span>
+    </div>
+    <div class="grid-2">
+      <div class="sub">
+        <div class="sub-title">方式一 · 按基因载入</div>
+        <div class="searchbar tight">
+          <input id="v-gene" placeholder="基因名 或 登录号">
+          <select id="v-organism" class="org small"></select>
+          <input id="v-organism-custom" class="org small custom-org" hidden autocomplete="off"
+                 placeholder="输入物种名">
+          <button id="btn-vsearch" class="btn ghost">查找</button>
+        </div>
+        <select id="v-acc" class="acc-select" hidden></select>
+        <div class="muted small" id="v-meta"></div>
+      </div>
+      <div class="sub">
+        <div class="sub-title">方式二 · 粘贴模板序列</div>
+        <textarea id="v-seq" class="mono" rows="4" placeholder="粘贴 FASTA 或纯序列，例如从文献 / 测序结果中得到的序列"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <span class="step">2</span>
+      <h2>填入引物</h2>
+      <span class="hint">均为 5'→3' 方向，反向引物请填其反向互补后的书写方向</span>
+    </div>
+    <div class="prim-inputs">
+      <label>正向引物 F
+        <input id="v-fwd" class="mono" spellcheck="false" placeholder="ACGT...">
+      </label>
+      <label>反向引物 R
+        <input id="v-rev" class="mono" spellcheck="false" placeholder="ACGT...">
+      </label>
+      <button id="btn-verify" class="btn primary squeeze">开始核对</button>
+    </div>
+  </div>
+
+  <div id="v-result"></div>
+</section>
+
+<!-- ==================== 引物库 ==================== -->
+<section class="page" id="page-library" hidden>
+  <div class="panel">
+    <div class="panel-head">
+      <span class="step">◆</span>
+      <h2>我的引物库</h2>
+      <span class="hint">保存在本机 data/library.json，导出即为标准引物表</span>
+      <div class="spacer"></div>
+      <button id="btn-export" class="btn primary">导出 Excel</button>
+      <button id="btn-export-csv" class="btn ghost">CSV</button>
+    </div>
+    <div class="manual">
+      <span class="manual-title">手动添加一条</span>
+      <input id="m-name" placeholder="名称，如 miRNA-155-F">
+      <input id="m-seq" class="mono" spellcheck="false" placeholder="序列 5'→3'">
+      <input id="m-tm" type="number" placeholder="Tm（留空自动算）">
+      <input id="m-prod" type="number" placeholder="产物 bp（可空）">
+      <button id="btn-manual" class="btn ghost">添加</button>
+    </div>
+    <div id="lib-list"></div>
+  </div>
+</section>
+
+<!-- ==================== 说明 ==================== -->
+<section class="page" id="page-help" hidden>
+  <div class="panel prose">
+    <h2>这个工具做了什么</h2>
+    <p>把引物查找文档里的手工流程（NCBI 找基因 → 选种属 → 进 mRNA → 找 CDS → Pick Primers → Get Primers → 挑产物 &lt;200 bp 的引物 → Primer-BLAST 验证）压缩成三步：输入基因名，选转录本，直接拿到候选引物。</p>
+
+    <h3>设计逻辑</h3>
+    <ul>
+      <li><b>转录本</b>：从 NCBI RefSeq 取 mRNA 记录，解析 CDS 坐标与外显子结构（NM_ 优先于 XM_）。</li>
+      <li><b>候选筛选</b>：长度 18–22 nt、GC 40–60%、Tm 60±2 ℃、3' 端 G/C 封闭（末位为 G/C 且最后 5 位不超过 3 个 G/C）、无 &gt;4 连续同碱基、无强发夹或自身二聚体。</li>
+      <li><b>Tm 计算</b>：最近邻法（SantaLucia 1998 统一参数）+ Owczarzy 盐校正，体系按 50 mM Na⁺ / 1.5 mM Mg²⁺ / 0.2 mM dNTP / 250 nM 引物。与 Primer3 默认体系接近，可直接对照。</li>
+      <li><b>跨外显子</b>：优先输出跨越外显子连接的产物；若某条引物本身就横跨连接点，则它无法结合基因组 DNA，gDNA 污染时不会出条带。</li>
+      <li><b>打分</b>：Tm 偏差、GC 偏离、二级结构、引物间二聚体、产物长度、是否跨连接点综合排序，分数越高越优先。</li>
+    </ul>
+
+    <h3>核对逻辑</h3>
+    <ul>
+      <li>在模板序列上做电子 PCR：正反引物都做完全匹配搜索（允许 5' 端有最多 8 nt 的酶切位点等额外碱基）。</li>
+      <li>报告所有扩增组合、最小产物长度、是否落在 CDS 内、是否跨外显子连接。</li>
+      <li>同时给出 Tm 差、GC、发夹、自身/交叉二聚体等参数体检。</li>
+    </ul>
+
+    <h3>导出格式</h3>
+    <p>设计结果和引物库都能一键导出成一张标准引物表，直接发给合成公司或写进实验记录：</p>
+    <table class="data" style="margin-bottom:12px">
+      <thead><tr><th>引物名称</th><th>引物序列（5'→3'）</th><th>退火温度℃</th><th>产物长度</th></tr></thead>
+      <tbody>
+        <tr><td>IL6-1-F</td><td class="mono">TGTGAAAGCAGCAAAGAGG</td><td>60</td><td>101</td></tr>
+        <tr><td>IL6-1-R</td><td class="mono">CAAGTCTCCTCATTGAATCCAG</td><td>60</td><td>101</td></tr>
+      </tbody>
+    </table>
+    <p>每条引物单独一行（<code>-F</code> / <code>-R</code>），退火温度取 Tm 四舍五入到整数，产物长度写在该对引物所在的行上。miRNA 这类没有产物的引物，产物长度留空即可。</p>
+
+    <h3>关于特异性</h3>
+    <p>本工具只做<b>目标转录本层面</b>的匹配，不能替代全基因组特异性检测。每条结果右侧的「Primer-BLAST」按钮会把两条引物和物种一并预填好，点开后直接出比对结果，用于确认是否只扩增目标基因。</p>
+
+    <h3>常见问题</h3>
+    <ul>
+      <li><b>检索很慢或失败</b>：需要访问 NCBI，网络不稳定时会重试 3 次；已抓取的转录本会缓存到 <code>data/cache/</code>，下次秒开。</li>
+      <li><b>没有候选引物</b>：把产物长度放宽，或取消「必须跨外显子连接」，也可以把目标区域改成全 mRNA。</li>
+      <li><b>核对提示找不到位点</b>：多半是种属或转录本选错（不同剪接变体序列不同），或引物方向填反。</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

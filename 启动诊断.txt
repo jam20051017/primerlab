@@ -1,0 +1,9 @@
+PrimerLab 启动诊断
+时间: 2026/11/25 周三 18:01:23.63
+文件夹: D:\code\引物序列
+app.py: 有
+core 文件夹: 有
+runtime 文件夹: 无
+runtime\python.exe: 无
+.venv 文件夹: 有
+系统 python:
