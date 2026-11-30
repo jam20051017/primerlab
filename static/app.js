@@ -15,6 +15,7 @@ const state = {
   vTranscript: null,
   vCds: null,
   vExons: null,
+  allSpecies: false,
 };
 
 /* ------------------------------------------------ 工具 */
@@ -97,13 +98,14 @@ function stamp() {
 
 /* 自定义物种：去 NCBI Taxonomy 查 taxid（查不到也能继续检索，只是 BLAST 链接不带物种） */
 async function resolveTaxid(name) {
+  state.taxName = name;
   try {
     const d = await api("/api/taxid", { name });
-    if (state.organism !== name) return; // 输入已变，丢弃旧结果
+    if (state.taxName !== name) return; // 又改了输入，丢弃旧结果
     state.taxid = d.taxid || null;
-    setConn("ok", d.taxid ? `物种已识别：taxid ${d.taxid}` : "物种未识别，仍可检索");
+    setConn("ok", d.taxid ? `物种已识别：${name}（taxid ${d.taxid}）` : `未识别 ${name}，仍可检索`);
   } catch (e) {
-    state.taxid = null;
+    if (state.taxName === name) state.taxid = null;
   }
 }
 
@@ -270,13 +272,16 @@ function bindDesign() {
   $("#btn-search").addEventListener("click", async () => {
     const gene = $("#gene").value.trim();
     if (!gene) return toast("请先输入基因名称");
-    if (!state.organism) return toast("请选择物种，或在「其他」里填写物种名");
+    // 物种留空 = 不限物种，检索全部物种
+    state.allSpecies = !state.organism;
     const btn = $("#btn-search");
     btn.disabled = true;
     btn.textContent = "检索中…";
-    setConn("busy", "正在检索 NCBI");
+    setConn("busy", state.allSpecies ? "正在检索列表之外的物种" : "正在检索 NCBI");
     $("#tx-empty").hidden = true;
-    $("#tx-list").innerHTML = `<div class="loading" style="grid-column:1/-1"><span class="spin"></span>正在从 NCBI 获取转录本列表…</div>`;
+    $("#tx-list").innerHTML = `<div class="loading" style="grid-column:1/-1"><span class="spin"></span>${
+      state.allSpecies ? "正在检索「其他」物种（不含列表里的物种）…" : "正在从 NCBI 获取转录本列表…"
+    }</div>`;
     try {
       const data = await api("/api/search", { gene, organism: state.organism });
       state.transcripts = (data.results || []).slice(0, 8).map((t) => ({ ...t, _loaded: false }));
@@ -284,9 +289,11 @@ function bindDesign() {
       if (!state.transcripts.length) {
         $("#tx-list").innerHTML = "";
         $("#tx-empty").hidden = false;
-        $("#tx-empty").textContent = "没有找到匹配的转录本，换个基因名或种属再试";
+        $("#tx-empty").textContent = state.allSpecies
+          ? "列表之外的物种里没有找到，可以换个基因名，或在「其他」里直接写物种名"
+          : "没有找到匹配的转录本，换个基因名或种属再试";
       }
-      setConn("ok", `找到 ${state.transcripts.length} 条转录本`);
+      setConn("ok", state.allSpecies ? `列表外物种，找到 ${state.transcripts.length} 条` : `找到 ${state.transcripts.length} 条转录本`);
       btn.disabled = false;
       btn.textContent = "检索转录本";
       enrichAll();
@@ -304,6 +311,16 @@ function bindDesign() {
     if (!state.selected) return;
     const t = await ensureLoaded(state.selected);
     if (t) runDesign(t);
+  });
+
+  // BLAST 链接在点击时才拼地址，保证自定义物种的 taxid 已经异步查回来了
+  $("#result-list").addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-blast]");
+    if (!a) return;
+    const p = state.pairs[parseInt(a.dataset.blast, 10)];
+    if (!p) return;
+    e.preventDefault();
+    window.open(blastUrl(p.fwd.seq, p.rev.seq), "_blank", "noopener");
   });
 
   $("#btn-export-design").addEventListener("click", async () => {
@@ -383,6 +400,7 @@ function renderTranscripts() {
         t.accession.startsWith("XM_") ? '<span class="tag-pred">预测</span>' : ""
       }</div>
         <div class="tx-title" title="${t.title || ""}">${t.title || ""}</div>
+        ${state.allSpecies && t.organism ? `<div class="tx-org">${t.organism}</div>` : ""}
         <div class="tx-meta" data-meta="${i}">${txMetaHtml(t)}</div>
       </div>`
     )
@@ -440,6 +458,11 @@ async function onPickTranscript(idx, card) {
   $("#panel-params").hidden = false;
   $("#panel-result").hidden = false;
   $("#sel-acc").textContent = t.accession;
+
+  // 全物种检索时，用这条转录本自己的物种去补 taxid（给 Primer-BLAST 用）
+  if (state.allSpecies && !state.taxid && t.organism) {
+    resolveTaxid(t.organism);
+  }
 
   if (!t._loaded) {
     $("#panel-result").hidden = true;
@@ -523,7 +546,7 @@ function renderPairs(data) {
             <button class="btn tiny" data-act="copy" data-idx="${i}">复制一对</button>
             <button class="btn tiny" data-act="verify" data-idx="${i}">核对</button>
             <button class="btn tiny" data-act="save" data-idx="${i}">存入引物库</button>
-            <a class="btn tiny" target="_blank" rel="noopener"
+            <a class="btn tiny" target="_blank" rel="noopener" data-blast="${i}"
                href="${blastUrl(p.fwd.seq, p.rev.seq)}">Primer-BLAST ↗</a>
           </div>
         </div>
@@ -559,11 +582,10 @@ function bindVerify() {
   $("#btn-vsearch").addEventListener("click", async () => {
     const gene = $("#v-gene").value.trim();
     if (!gene) return toast("请先输入基因名或登录号");
-    if (!state.organism) return toast("请选择物种，或在「其他」里填写物种名");
     const btn = $("#btn-vsearch");
     btn.disabled = true;
     btn.textContent = "查找中…";
-    setConn("busy", "检索中");
+    setConn("busy", state.organism ? "检索中" : "检索列表外物种中");
     try {
       const data = await api("/api/search", { gene, organism: state.organism });
       const rows = data.results || [];

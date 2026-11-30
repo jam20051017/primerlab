@@ -68,10 +68,13 @@ def meta():
 def search():
     data = request.get_json(force=True, silent=True) or {}
     gene = (data.get("gene") or "").strip()
-    organism = (data.get("organism") or "Homo sapiens").strip()
+    # organism 传空字符串 = 在下拉框选了「其他」但没填名字 → 检索列表之外的物种
+    org_raw = data.get("organism")
+    organism = "Homo sapiens" if org_raw is None else str(org_raw).strip()
+    exclude = None if organism else [o["value"] for o in ncbi.ORGANISMS]
     try:
-        rows = ncbi.search_transcripts(gene, organism)
-        return jsonify({"ok": True, "results": rows})
+        rows = ncbi.search_transcripts(gene, organism, exclude)
+        return jsonify({"ok": True, "results": rows, "exclude_list": bool(exclude)})
     except ncbi.NCBIError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 502
     except Exception as exc:  # noqa: BLE001
@@ -111,9 +114,12 @@ def search_detail():
     """检索并同时抓取每条转录本的 CDS / 外显子信息"""
     data = request.get_json(force=True, silent=True) or {}
     gene = (data.get("gene") or "").strip()
-    organism = (data.get("organism") or "Homo sapiens").strip()
+    # organism 传空字符串 = 在下拉框选了「其他」但没填名字 → 检索列表之外的物种
+    org_raw = data.get("organism")
+    organism = "Homo sapiens" if org_raw is None else str(org_raw).strip()
+    exclude = None if organism else [o["value"] for o in ncbi.ORGANISMS]
     try:
-        rows = ncbi.search_transcripts(gene, organism)[:8]
+        rows = ncbi.search_transcripts(gene, organism, exclude)[:8]
         accs = [r["accession"] for r in rows]
         details = ncbi.fetch_many(accs)
         out = []

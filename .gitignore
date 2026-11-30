@@ -46,3 +46,6 @@ desktop.ini
 .idea/
 .workbuddy/
 ~$*
+
+# 检索结果缓存（运行时生成）
+data/cache/

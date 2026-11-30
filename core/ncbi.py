@@ -141,15 +141,21 @@ def _esummary(ids: list) -> list:
             "uid": uid,
             "accession": acc,
             "title": rec.get("title", ""),
+            "organism": rec.get("organism", ""),
             "length": int(rec.get("slen") or 0),
             "moltype": rec.get("moltype", ""),
         })
     return out
 
 
-def search_transcripts(gene: str, organism: str = "Homo sapiens") -> list:
-    """按基因名（或直接给 RefSeq 登录号）检索转录本列表"""
+def search_transcripts(gene: str, organism: str = "Homo sapiens", exclude: list = None) -> list:
+    """按基因名（或直接给 RefSeq 登录号）检索转录本列表。
+
+    organism 传空字符串表示不限物种；此时若给了 exclude（下拉框里的物种名列表），
+    则把它们排除掉 —— 也就是「检索列表之外的物种」。
+    """
     gene = (gene or "").strip()
+    org = (organism or "").strip()
     if not gene:
         raise NCBIError("请输入基因名称")
 
@@ -158,14 +164,24 @@ def search_transcripts(gene: str, organism: str = "Homo sapiens") -> list:
         if not rows:  # 直接按 accession 抓取
             return [{"accession": gene.upper(), "title": "", "length": 0, "moltype": "mRNA"}]
     else:
-        terms = [
-            '%s[gene] AND "%s"[orgn] AND srcdb_refseq[prop]' % (gene, organism),
-            '%s[gene] AND "%s"[orgn]' % (gene, organism),
-            '%s AND "%s"[orgn] AND srcdb_refseq[prop]' % (gene, organism),
-        ]
+        if org:
+            terms = [
+                '%s[gene] AND "%s"[orgn] AND srcdb_refseq[prop]' % (gene, org),
+                '%s[gene] AND "%s"[orgn]' % (gene, org),
+                '%s AND "%s"[orgn] AND srcdb_refseq[prop]' % (gene, org),
+            ]
+            retmax = 15
+        else:
+            excl = "".join(' NOT "%s"[orgn]' % o for o in (exclude or []))
+            terms = [
+                "%s[gene] AND srcdb_refseq[prop]%s" % (gene, excl),
+                "%s[gene]%s" % (gene, excl),
+                "%s AND srcdb_refseq[prop]%s" % (gene, excl),
+            ]
+            retmax = 60
         rows = []
         for term in terms:
-            rows = _esummary(_esearch(term))
+            rows = _esummary(_esearch(term, retmax=retmax))
             if rows:
                 break
         if not rows:

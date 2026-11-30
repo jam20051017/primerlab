@@ -258,6 +258,15 @@ select { cursor: pointer; }
   gap: 10px;
   flex-wrap: wrap;
 }
+.tx-org {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--accent-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tx-meta b { font-weight: 600; color: var(--ink-2); }
 .tx-loading { display: inline-flex; align-items: center; gap: 6px; }
 .tx-loading .spin { width: 11px; height: 11px; border-width: 1.5px; }
