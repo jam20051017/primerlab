@@ -5,16 +5,20 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 const CUSTOM_ORG = "__custom__";
 
+const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]);
+}
+
 const state = {
   meta: { organisms: [], defaults: {} },
   organism: "Homo sapiens",
   taxid: 9606,
+  blastOrganism: "Homo sapiens",
+  blastTaxid: 9606,
   transcripts: [],
   selected: null,
   pairs: [],
-  vTranscript: null,
-  vCds: null,
-  vExons: null,
   allSpecies: false,
 };
 
@@ -75,19 +79,6 @@ async function copyText(text, tip = "已复制") {
     ta.remove();
   }
   toast(tip);
-}
-
-function blastUrl(f, r) {
-  const p = new URLSearchParams({
-    LINK_LOC: "BlastHome",
-    PAGE_TYPE: "Search",
-    PRIMER_LEFT_INPUT: f,
-    PRIMER_RIGHT_INPUT: r,
-    NUM_ORG: "1",
-    SEARCHMODE: "0",
-  });
-  if (state.taxid) p.set("ORGANISM", String(state.taxid));
-  return "https://www.ncbi.nlm.nih.gov/tools/primer-blast/primertool.cgi?" + p.toString();
 }
 
 function stamp() {
@@ -163,66 +154,43 @@ async function init() {
     state.meta.organisms
       .map((o) => `<option value="${o.value}" data-taxid="${o.taxid}">${o.label}</option>`)
       .join("") + `<option value="${CUSTOM_ORG}">其他（自己输入）…</option>`;
-  $("#organism").innerHTML = opts;
-  $("#v-organism").innerHTML = opts;
+  const sel = $("#organism");
+  const input = $("#organism-custom");
+  sel.innerHTML = opts;
 
-  // 两个页签的物种选择互相同步；选「其他」时露出输入框
-  const pairs = [
-    { sel: $("#organism"), input: $("#organism-custom"), other: $("#v-organism"), otherInput: $("#v-organism-custom") },
-    { sel: $("#v-organism"), input: $("#v-organism-custom"), other: $("#organism"), otherInput: $("#organism-custom") },
-  ];
+  // 选「其他」时露出输入框，自定义物种去 NCBI Taxonomy 查 taxid
+  sel.addEventListener("change", () => {
+    const v = sel.value;
+    if (v === CUSTOM_ORG) {
+      input.hidden = false;
+      state.organism = input.value.trim();
+      state.taxid = null;
+      setTimeout(() => input.focus(), 0);
+    } else {
+      const o = sel.selectedOptions[0];
+      state.organism = v;
+      state.taxid = o && o.dataset.taxid ? parseInt(o.dataset.taxid, 10) : null;
+      input.hidden = true;
+    }
+  });
 
-  const applyCustom = (side, text) => {
-    side.input.hidden = false;
-    side.input.value = text;
-    side.other.value = CUSTOM_ORG;
-    side.otherInput.hidden = false;
-    side.otherInput.value = text;
+  input.addEventListener("input", () => {
+    const text = input.value.trim();
     state.organism = text;
     state.taxid = null;
-  };
-
-  const applyPreset = (side, value) => {
-    const o = side.sel.selectedOptions[0];
-    state.organism = value;
-    state.taxid = o && o.dataset.taxid ? parseInt(o.dataset.taxid, 10) : null;
-    side.other.value = value;
-    side.input.hidden = true;
-    side.otherInput.hidden = true;
-  };
-
-  pairs.forEach((side) => {
-    side.sel.addEventListener("change", () => {
-      const v = side.sel.value;
-      if (v === CUSTOM_ORG) {
-        applyCustom(side, side.input.value || "");
-        setTimeout(() => side.input.focus(), 0);
-      } else {
-        applyPreset(side, v);
-      }
-    });
-    side.input.addEventListener("input", () => {
-      const text = side.input.value.trim();
-      side.otherInput.value = side.input.value;
-      state.organism = text;
-      state.taxid = null;
-      clearTimeout(side.input._t);
-      if (text.length >= 3) {
-        side.input._t = setTimeout(() => resolveTaxid(text), 600);
-      }
-    });
+    clearTimeout(input._t);
+    if (text.length >= 3) {
+      input._t = setTimeout(() => resolveTaxid(text), 600);
+    }
   });
 
-  $("#organism-custom").addEventListener("keydown", (e) => {
+  input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") $("#btn-search").click();
-  });
-  $("#v-organism-custom").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") $("#btn-vsearch").click();
   });
 
   bindTabs();
   bindDesign();
-  bindVerify();
+  bindBlast(opts);
   bindLibrary();
   setConn("", "就绪");
 }
@@ -313,16 +281,6 @@ function bindDesign() {
     if (t) runDesign(t);
   });
 
-  // BLAST 链接在点击时才拼地址，保证自定义物种的 taxid 已经异步查回来了
-  $("#result-list").addEventListener("click", (e) => {
-    const a = e.target.closest("a[data-blast]");
-    if (!a) return;
-    const p = state.pairs[parseInt(a.dataset.blast, 10)];
-    if (!p) return;
-    e.preventDefault();
-    window.open(blastUrl(p.fwd.seq, p.rev.seq), "_blank", "noopener");
-  });
-
   $("#btn-export-design").addEventListener("click", async () => {
     if (!state.pairs.length) return toast("还没有可以导出的结果");
     const gene = (state.selected && (state.selected.gene || state.selected.accession)) || "引物";
@@ -355,9 +313,7 @@ function bindDesign() {
     if (act === "copy") copyText(`F: ${f}\nR: ${r}`, "引物已复制");
     if (act === "copyf") copyText(f, "正向引物已复制");
     if (act === "copyr") copyText(r, "反向引物已复制");
-    if (act === "verify") {
-      openVerifyWith(f, r);
-    }
+    if (act === "verify") openBlastPair(pair, btn);
     if (act === "save") {
       try {
         await api("/api/library", {
@@ -385,7 +341,7 @@ function bindDesign() {
 }
 
 function txMetaHtml(t) {
-  if (t.error) return `<span>${t.error}</span>`;
+  if (t.error) return `<span class="tx-err" title="${t.error}">${t.error} · 点一下重试</span>`;
   if (!t._loaded) return `<span class="tx-loading"><span class="spin"></span>读取 CDS 结构…</span>`;
   const cdsTxt = t.cds_len ? `CDS ${t.cds_len} bp` : "无 CDS";
   return `<span><b>${t.length}</b> bp</span><span>${cdsTxt}</span><span><b>${t.exons}</b> 外显子</span>`;
@@ -412,12 +368,28 @@ function renderTranscripts() {
 }
 
 async function enrichAll() {
-  for (let i = 0; i < state.transcripts.length; i++) {
-    const t = state.transcripts[i];
-    if (t._loaded || t.error) continue;
-    await ensureLoaded(t);
+  const refresh = (t) => {
+    const i = state.transcripts.indexOf(t);
     const cell = $(`[data-meta="${i}"]`);
     if (cell) cell.innerHTML = txMetaHtml(t);
+  };
+
+  for (const t of state.transcripts) {
+    if (t._loaded || t.error) continue;
+    await ensureLoaded(t);
+    refresh(t);
+  }
+
+  // 失败的再试一次：多数是 NCBI 一时限流，等两秒就好了
+  const failed = state.transcripts.filter((t) => t.error && !t._loaded);
+  if (failed.length) {
+    await new Promise((r) => setTimeout(r, 2500));
+    for (const t of failed) {
+      t.error = null;
+      refresh(t);
+      await ensureLoaded(t);
+      refresh(t);
+    }
   }
 }
 
@@ -442,7 +414,8 @@ async function ensureLoaded(t) {
       _loaded: true,
     });
   } catch (e) {
-    t.error = "获取失败";
+    t.error = e.message || "获取失败";
+    t._loaded = false;
   } finally {
     t._loading = false;
   }
@@ -475,7 +448,7 @@ async function onPickTranscript(idx, card) {
     $("#panel-result").hidden = false;
     if (!ok) {
       setConn("err", "获取失败");
-      return toast("该转录本获取失败，换一条试试");
+      return toast(t.error || "该转录本获取失败，换一条试试");
     }
   }
 
@@ -544,10 +517,9 @@ function renderPairs(data) {
           <span class="chip">位置 ${p.product_start}–${p.product_end}</span>
           <div class="pair-actions">
             <button class="btn tiny" data-act="copy" data-idx="${i}">复制一对</button>
-            <button class="btn tiny" data-act="verify" data-idx="${i}">核对</button>
             <button class="btn tiny" data-act="save" data-idx="${i}">存入引物库</button>
-            <a class="btn tiny" target="_blank" rel="noopener" data-blast="${i}"
-               href="${blastUrl(p.fwd.seq, p.rev.seq)}">Primer-BLAST ↗</a>
+            <button class="btn tiny" data-act="verify" data-idx="${i}"
+                    title="把这对引物和当前转录本提交 NCBI Primer-BLAST，直接打开结果页">Primer-BLAST ↗</button>
           </div>
         </div>
         <div class="seq-row">
@@ -573,228 +545,166 @@ function renderPairs(data) {
     .join("");
 }
 
-/* ------------------------------------------------ 引物核对 */
-function bindVerify() {
-  $("#v-gene").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") $("#btn-vsearch").click();
-  });
-
-  $("#btn-vsearch").addEventListener("click", async () => {
-    const gene = $("#v-gene").value.trim();
-    if (!gene) return toast("请先输入基因名或登录号");
-    const btn = $("#btn-vsearch");
+/* ------------------------------------------------ Primer-BLAST 验证 */
+/* 设计完成后点某对引物的「Primer-BLAST ↗」：后台把这对引物 + 当前转录本提交给 NCBI，
+   新标签直接打开结果页（Primer pair 表格 + Products on intended targets） */
+async function openBlastPair(pair, btn) {
+  if (!pair) return;
+  if (!state.organism && !state.taxid) return toast("请先选择物种");
+  const sel = state.selected || {};
+  const old = btn ? btn.textContent : "";
+  if (btn) {
     btn.disabled = true;
-    btn.textContent = "查找中…";
-    setConn("busy", state.organism ? "检索中" : "检索列表外物种中");
-    try {
-      const data = await api("/api/search", { gene, organism: state.organism });
-      const rows = data.results || [];
-      if (!rows.length) throw new Error("没有找到转录本");
-      $("#v-acc").hidden = false;
-      $("#v-acc").innerHTML = rows
-        .map((r) => `<option value="${r.accession}">${r.accession} · ${(r.title || "").slice(0, 60)}</option>`)
-        .join("");
-      loadVerifyTemplate(rows[0].accession);
-      setConn("ok", "已载入");
-    } catch (e) {
-      toast(e.message);
-      setConn("err", "检索失败");
-    } finally {
+    btn.textContent = "提交中…";
+  }
+  setConn("busy", "提交中");
+
+  // 先同步开窗占位：await 之后再 open 会被浏览器当弹窗拦截
+  const win = window.open("", "_blank");
+
+  try {
+    const d = await api("/api/blast", {
+      fwd: pair.fwd.seq,
+      rev: pair.rev.seq,
+      sequence: "",
+      gene: sel.gene || "",
+      accession: sel.accession || "",
+      organism: state.organism,
+      taxid: state.taxid,
+    });
+    if (win) win.location.href = d.url;
+    else window.open(d.url, "_blank", "noopener");
+    setConn("ok", "已提交");
+    toast("已打开 NCBI 结果页，等 20–60 秒出结果");
+  } catch (e) {
+    if (win) win.close();
+    setConn("err", "提交失败");
+    toast(e.message || "提交 Primer-BLAST 失败");
+  } finally {
+    if (btn) {
       btn.disabled = false;
-      btn.textContent = "查找";
+      btn.textContent = old;
+    }
+  }
+}
+
+/* ------------------------------------------------ 序列检索 */
+/* 只给「物种 + 两条引物」，让 NCBI Primer-BLAST 在该物种 RefSeq mRNA 全库中反查，
+   生成一个可直接打开的结果页链接 */
+function bindBlast(opts) {
+  const sel = $("#b-organism");
+  const input = $("#b-organism-custom");
+  sel.innerHTML = opts;
+
+  sel.addEventListener("change", () => {
+    const v = sel.value;
+    if (v === CUSTOM_ORG) {
+      input.hidden = false;
+      state.blastOrganism = input.value.trim();
+      state.blastTaxid = null;
+      setTimeout(() => input.focus(), 0);
+    } else {
+      const o = sel.selectedOptions[0];
+      state.blastOrganism = v;
+      state.blastTaxid = o && o.dataset.taxid ? parseInt(o.dataset.taxid, 10) : null;
+      input.hidden = true;
     }
   });
 
-  $("#v-acc").addEventListener("change", (e) => loadVerifyTemplate(e.target.value));
-
-  // 用户手动改动模板序列后，原本的外显子 / CDS 注释不再可信
-  $("#v-seq").addEventListener("input", () => {
-    state.vCds = null;
-    state.vExons = null;
+  let timer = null;
+  input.addEventListener("input", () => {
+    const text = input.value.trim();
+    state.blastOrganism = text;
+    state.blastTaxid = null;
+    clearTimeout(timer);
+    if (text.length >= 3) {
+      timer = setTimeout(async () => {
+        try {
+          const d = await api("/api/taxid", { name: text });
+          if (state.blastOrganism === text) state.blastTaxid = d.taxid || null;
+        } catch (e) {
+          /* 查不到 taxid 也能提交，只是不带 taxid */
+        }
+      }, 600);
+    }
   });
 
-  $("#btn-verify").addEventListener("click", runVerify);
-
-  ["#v-fwd", "#v-rev"].forEach((s) =>
-    $(s).addEventListener("keydown", (e) => {
-      if (e.key === "Enter") $("#btn-verify").click();
-    })
-  );
-}
-
-async function loadVerifyTemplate(acc) {
-  setConn("busy", "载入序列");
-  try {
-    const data = await api("/api/transcript", { accession: acc });
-    const t = data.transcript;
-    state.vTranscript = t;
-    state.vCds = t.cds;
-    state.vExons = t.exons;
-    $("#v-seq").value = t.seq;
-    $("#v-meta").textContent = `${t.definition || ""} · ${t.length} bp · ${
-      t.cds ? `CDS ${t.cds[0] + 1}–${t.cds[1]}` : "无 CDS"
-    } · ${(t.exons || []).length} 外显子`;
-    setConn("ok", "已载入 " + t.accession);
-    return true;
-  } catch (e) {
-    toast(e.message);
-    setConn("err", "载入失败");
-    return false;
-  }
-}
-
-function openVerifyWith(f, r) {
-  $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === "verify"));
-  $$(".page").forEach((p) => (p.hidden = p.id !== "page-verify"));
-  $("#v-fwd").value = f;
-  $("#v-rev").value = r;
-  window.scrollTo({ top: 0, behavior: "smooth" });
-  if (state.selected && state.selected.accession) {
-    loadVerifyTemplate(state.selected.accession).then((ok) => {
-      if (ok) runVerify();
+  $("#btn-blast").addEventListener("click", runBlast);
+  ["#b-fwd", "#b-rev", "#b-organism-custom"].forEach((id) => {
+    $(id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runBlast();
     });
-  }
+  });
 }
 
-async function runVerify() {
-  const f = $("#v-fwd").value.trim();
-  const r = $("#v-rev").value.trim();
-  const tpl = $("#v-seq").value.trim();
+async function runBlast() {
+  const f = $("#b-fwd").value.trim();
+  const r = $("#b-rev").value.trim();
   if (!f || !r) return toast("请填入正向和反向引物");
-  if (!tpl || tpl.startsWith("（")) return toast("请先载入或粘贴模板序列");
+  if (!state.blastOrganism && !state.blastTaxid) return toast("请先选择物种");
 
-  const box = $("#v-result");
-  box.innerHTML = `<div class="panel"><div class="loading"><span class="spin"></span>正在比对…</div></div>`;
-  setConn("busy", "核对中");
+  const btn = $("#btn-blast");
+  const box = $("#b-result");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "提交中…";
+  setConn("busy", "正在提交 NCBI");
+  box.innerHTML = `<div class="panel"><div class="loading"><span class="spin"></span>正在把引物提交到 NCBI Primer-BLAST…</div></div>`;
+
+  // 先同步开窗占位：await 之后再 open 会被浏览器当弹窗拦截
+  const win = window.open("", "_blank");
+
   try {
-    const data = await api("/api/verify", {
+    // 自定义物种可能还没查完 taxid，补查一次
+    if (!state.blastTaxid && state.blastOrganism) {
+      try {
+        const t = await api("/api/taxid", { name: state.blastOrganism });
+        state.blastTaxid = t.taxid || null;
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    const d = await api("/api/blast", {
       fwd: f,
       rev: r,
-      sequence: tpl,
-      cds: state.vCds,
-      exons: state.vExons,
+      whole: true,
+      organism: state.blastOrganism,
+      taxid: state.blastTaxid,
     });
-    renderVerify(data);
-    setConn("ok", "核对完成");
+    if (win) win.location.href = d.url;
+    else window.open(d.url, "_blank", "noopener");
+    renderBlastResult(d);
+    setConn("ok", "已生成链接");
   } catch (e) {
-    box.innerHTML = `<div class="panel"><div class="empty">${e.message}</div></div>`;
-    setConn("err", "核对失败");
+    if (win) win.close();
+    box.innerHTML = `<div class="panel"><div class="empty">${esc(e.message || "提交失败")}</div></div>`;
+    setConn("err", "提交失败");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "生成结果链接";
   }
 }
 
-function renderVerify(d) {
-  const errors = d.issues.filter((i) => i.level === "error");
-  const warns = d.issues.filter((i) => i.level === "warn");
-  let kind = "ok";
-  let title = "通过：可在该模板上扩增出目标产物";
-  if (errors.length) {
-    kind = "err";
-    title = "不通过：" + errors[0].text;
-  } else if (warns.length) {
-    kind = "warn";
-    title = "可用，但有 " + warns.length + " 项需要注意";
-  }
-  const best = d.best;
-  const exonNote = !d.has_exon ? "" : best && best.span_junction ? "，跨外显子连接" : "，未跨外显子";
-  const why = best
-    ? `最小产物 ${best.product} bp，位于 ${best.start}–${best.end}${exonNote}`
-    : "未检测到有效扩增组合";
-
-  const chipOf = (n) => (n ? `<span class="chip ok">${n} 处</span>` : `<span class="chip err">0 处</span>`);
-  const spanCell = (v) =>
-    !d.has_exon ? `<span class="muted">—</span>` : v ? `<span class="chip ok">跨 ${v} 处</span>` : `<span class="chip warn">否</span>`;
-  const cdsCell = (v) =>
-    !d.has_cds ? `<span class="muted">—</span>` : v ? `<span class="chip ok">是</span>` : `<span class="chip">否</span>`;
-
-  const rows = d.matches
-    .map(
-      (m, i) => `<tr>
-        <td>${i === 0 ? '<span class="chip accent">主产物</span>' : "#" + (i + 1)}</td>
-        <td><b>${m.product}</b> bp</td>
-        <td>${m.start} – ${m.end}</td>
-        <td>${spanCell(m.span_junction)}</td>
-        <td>${cdsCell(m.in_cds)}</td>
-      </tr>`
-    )
-    .join("");
-
-  const issues = d.issues
-    .map(
-      (i) =>
-        `<li class="${i.level}"><span class="mark">${i.level === "error" ? "✕" : "!"}</span><span>${i.text}</span></li>`
-    )
-    .join("");
-
-  $("#v-result").innerHTML = `<div class="panel">
-    <div class="verdict ${kind}">
+function renderBlastResult(d) {
+  const org = d.organism || state.blastOrganism || "";
+  const url = d.url || "";
+  $("#b-result").innerHTML = `<div class="panel">
+    <div class="link-card">
       <div>
-        <div class="big">${title}</div>
-        <div class="why">${why}</div>
+        <div class="big">已提交到 NCBI Primer-BLAST</div>
+        <div class="why">物种：${esc(org)} · 按引物反查该物种 RefSeq mRNA 全库</div>
       </div>
       <div class="spacer"></div>
-      <button class="btn ghost" id="btn-vexport">导出 Excel</button>
-      <button class="btn ghost" id="btn-vsave">存入引物库</button>
+      <a class="btn primary" target="_blank" rel="noopener" href="${esc(url)}">打开结果页 ↗</a>
+      <button class="btn ghost" id="btn-copy-link">复制链接</button>
     </div>
-
-    <div class="metric-grid">
-      <div class="metric"><div class="k">产物长度</div><div class="v">${best ? best.product : "—"}<span class="u">bp</span></div></div>
-      <div class="metric"><div class="k">Tm（F / R）</div><div class="v" style="font-size:14px">${d.fwd.tm} / ${d.rev.tm}<span class="u">℃</span></div></div>
-      <div class="metric"><div class="k">Tm 差</div><div class="v">${d.tm_diff}<span class="u">℃</span></div></div>
-      <div class="metric"><div class="k">GC（F / R）</div><div class="v" style="font-size:14px">${d.fwd.gc}% / ${d.rev.gc}%</div></div>
-      <div class="metric"><div class="k">结合位点 F / R</div><div class="v" style="font-size:14px">${chipOf(d.fwd.sites)} ${chipOf(d.rev.sites)}</div></div>
-      <div class="metric"><div class="k">引物间二聚体</div><div class="v">${d.hetero_dimer}<span class="u">bp</span></div></div>
-    </div>
-
-    <table class="data">
-      <thead><tr><th>组合</th><th>产物</th><th>位置</th><th>跨外显子</th><th>在 CDS 内</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5" style="color:#78838f">无扩增组合</td></tr>'}</tbody>
-    </table>
-
-    ${issues ? `<ul class="issue-list" style="margin-top:14px">${issues}</ul>` : ""}
-
-    <div style="margin-top:14px;display:flex;gap:8px;align-items:center">
-      <a class="btn ghost" target="_blank" rel="noopener" href="${blastUrl(d.fwd.seq, d.rev.seq)}">用 Primer-BLAST 查特异性 ↗</a>
-      <span class="hint">模板长度 ${d.template_len} bp</span>
-    </div>
+    <p class="hint" style="margin:12px 0 0">
+      NCBI 通常要算 20–60 秒：页面先显示 Submitted，然后自动跳到结果（引物参数 + Products on target templates）。
+      若一直停在 Submitted，刷新一次即可。链接一般 24 小时内有效，可以反复打开或发给别人。
+    </p>
+    <div class="link-url">${esc(url)}</div>
   </div>`;
-
-  $("#btn-vexport").addEventListener("click", async () => {
-    const gene = $("#v-gene").value.trim() || (state.selected && state.selected.gene) || "引物";
-    const rows = pairRows(
-      [{ fwd: { seq: d.fwd.seq, tm: d.fwd.tm }, rev: { seq: d.rev.seq, tm: d.rev.tm }, product: best ? best.product : "" }],
-      gene
-    );
-    try {
-      const name = await downloadFile(
-        "/api/export.xlsx",
-        "POST",
-        { rows, label: `${gene}_引物表_${stamp()}` },
-        `${gene}_引物表.xlsx`
-      );
-      toast("已导出 " + name);
-    } catch (e) {
-      toast(e.message);
-    }
-  });
-
-  $("#btn-vsave").addEventListener("click", async () => {
-    try {
-      await api("/api/library", {
-        name: `核对-${best ? best.product + "bp" : "引物"}`,
-        gene: $("#v-gene").value.trim() || (state.selected && state.selected.gene) || "",
-        organism: (state.selected && state.selected.organism) || state.organism,
-        transcript: $("#v-acc").value || (state.selected && state.selected.accession) || "",
-        fwd: d.fwd.seq,
-        rev: d.rev.seq,
-        product: best ? best.product : null,
-        note: d.issues.map((i) => i.text).join("；"),
-        source: "verify",
-      });
-      toast("已存入引物库");
-    } catch (e) {
-      toast(e.message);
-    }
-  });
+  $("#btn-copy-link").addEventListener("click", () => copyText(url, "链接已复制"));
 }
 
 /* ------------------------------------------------ 引物库 */

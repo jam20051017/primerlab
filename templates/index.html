@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PrimerLab · 引物设计与核对</title>
+<title>PrimerLab · 引物设计 · 序列检索</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -18,12 +18,12 @@
     </svg>
     <div class="brand-text">
       <h1>PrimerLab</h1>
-      <p>引物查找 · 设计 · 核对</p>
+      <p>引物查找 · 设计 · 序列检索</p>
     </div>
   </div>
   <nav class="tabs" id="tabs">
     <button class="tab active" data-tab="design">引物设计</button>
-    <button class="tab" data-tab="verify">引物核对</button>
+    <button class="tab" data-tab="blast">序列检索</button>
     <button class="tab" data-tab="library">引物库</button>
     <button class="tab" data-tab="help">使用说明</button>
   </nav>
@@ -102,52 +102,31 @@
   </div>
 </section>
 
-<!-- ==================== 引物核对 ==================== -->
-<section class="page" id="page-verify" hidden>
+<!-- ==================== 序列检索 ==================== -->
+<section class="page" id="page-blast" hidden>
   <div class="panel">
     <div class="panel-head">
       <span class="step">1</span>
-      <h2>选择比对模板</h2>
-      <span class="hint">可以按基因载入转录本，也可以直接粘贴序列</span>
+      <h2>输入引物与物种</h2>
+      <span class="hint">只给两条引物，让 NCBI 在该物种的 RefSeq mRNA 全库里找它能扩增出的所有靶标</span>
     </div>
-    <div class="grid-2">
-      <div class="sub">
-        <div class="sub-title">方式一 · 按基因载入</div>
-        <div class="searchbar tight">
-          <input id="v-gene" placeholder="基因名 或 登录号">
-          <select id="v-organism" class="org small"></select>
-          <input id="v-organism-custom" class="org small custom-org" hidden autocomplete="off"
-                 placeholder="留空=列表外物种">
-          <button id="btn-vsearch" class="btn ghost">查找</button>
-        </div>
-        <select id="v-acc" class="acc-select" hidden></select>
-        <div class="muted small" id="v-meta"></div>
-      </div>
-      <div class="sub">
-        <div class="sub-title">方式二 · 粘贴模板序列</div>
-        <textarea id="v-seq" class="mono" rows="4" placeholder="粘贴 FASTA 或纯序列，例如从文献 / 测序结果中得到的序列"></textarea>
-      </div>
+    <div class="blast-org">
+      <select id="b-organism" class="org"></select>
+      <input id="b-organism-custom" class="org custom-org" hidden autocomplete="off"
+             placeholder="输入物种英文名，如 Ovis aries">
     </div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head">
-      <span class="step">2</span>
-      <h2>填入引物</h2>
-      <span class="hint">均为 5'→3' 方向，反向引物请填其反向互补后的书写方向</span>
-    </div>
-    <div class="prim-inputs">
-      <label>正向引物 F
-        <input id="v-fwd" class="mono" spellcheck="false" placeholder="ACGT...">
+    <div class="blast-inputs">
+      <label>正向引物 F（5'→3'）
+        <input id="b-fwd" class="mono" spellcheck="false" placeholder="ACGT...">
       </label>
-      <label>反向引物 R
-        <input id="v-rev" class="mono" spellcheck="false" placeholder="ACGT...">
+      <label>反向引物 R（5'→3'）
+        <input id="b-rev" class="mono" spellcheck="false" placeholder="ACGT...">
       </label>
-      <button id="btn-verify" class="btn primary squeeze">开始核对</button>
+      <button id="btn-blast" class="btn primary squeeze">生成结果链接</button>
     </div>
+    <p class="hint blast-tip">反向引物按它本身的 5'→3' 书写方向填，不用自己反向互补；两条引物长度都 ≥15 nt。</p>
   </div>
-
-  <div id="v-result"></div>
+  <div id="b-result"></div>
 </section>
 
 <!-- ==================== 引物库 ==================== -->
@@ -188,11 +167,19 @@
       <li><b>打分</b>：Tm 偏差、GC 偏离、二级结构、引物间二聚体、产物长度、是否跨连接点综合排序，分数越高越优先。</li>
     </ul>
 
-    <h3>核对逻辑</h3>
+    <h3>Primer-BLAST 验证</h3>
     <ul>
-      <li>在模板序列上做电子 PCR：正反引物都做完全匹配搜索（允许 5' 端有最多 8 nt 的酶切位点等额外碱基）。</li>
-      <li>报告所有扩增组合、最小产物长度、是否落在 CDS 内、是否跨外显子连接。</li>
-      <li>同时给出 Tm 差、GC、发夹、自身/交叉二聚体等参数体检。</li>
+      <li>每对候选引物右侧有「Primer-BLAST ↗」：点一下，后台会把<b>这对引物 + 当前选中的转录本序列 + 物种</b>直接提交给 NCBI，新标签页自动打开结果页。</li>
+      <li>结果页里 Primer pair 表给出 Tm、GC%、Self complementarity；Products on intended targets 给出这条转录本上的扩增产物和 product length，可用来确认产物大小是否符合预期。</li>
+      <li>NCBI 通常要算 20–60 秒：页面先显示 Submitted，然后自动跳到结果。链接约 24 小时内有效。</li>
+      <li>引物提交时反向引物保持其 5'→3' 书写方向，NCBI 会自行按反向互补去比对。</li>
+    </ul>
+
+    <h3>序列检索（按引物反查）</h3>
+    <ul>
+      <li>填物种 + 两条引物，点「生成结果链接」：程序把引物提交给 NCBI Primer-BLAST，在所选物种的 RefSeq mRNA 全库中反查这对引物能扩增出的所有模板。</li>
+      <li>结果页的 Products on target templates 会列出命中的每条序列和 product length；链接约 24 小时内有效，可以打开、复制或发给别人。</li>
+      <li>不知道引物来自哪个基因、想确认特异性时用这个；知道基因和转录本时，直接用设计结果里每对引物右侧的「Primer-BLAST ↗」。</li>
     </ul>
 
     <h3>导出格式</h3>
@@ -207,13 +194,13 @@
     <p>每条引物单独一行（<code>-F</code> / <code>-R</code>），退火温度取 Tm 四舍五入到整数，产物长度写在该对引物所在的行上。miRNA 这类没有产物的引物，产物长度留空即可。</p>
 
     <h3>关于特异性</h3>
-    <p>本工具只做<b>目标转录本层面</b>的匹配，不能替代全基因组特异性检测。每条结果右侧的「Primer-BLAST」按钮会把两条引物和物种一并预填好，点开后直接出比对结果，用于确认是否只扩增目标基因。</p>
+    <p>本工具只在<b>目标转录本层面</b>做匹配，不能替代全基因组特异性检测。点候选引物右侧的「Primer-BLAST ↗」后，在结果页的 Products on target templates 里还能看到该物种 RefSeq mRNA 库里的其他命中，用于确认是否只扩增目标基因。</p>
 
     <h3>常见问题</h3>
     <ul>
       <li><b>检索很慢或失败</b>：需要访问 NCBI，网络不稳定时会重试 3 次；已抓取的转录本会缓存到 <code>data/cache/</code>，下次秒开。</li>
       <li><b>没有候选引物</b>：把产物长度放宽，或取消「必须跨外显子连接」，也可以把目标区域改成全 mRNA。</li>
-      <li><b>核对提示找不到位点</b>：多半是种属或转录本选错（不同剪接变体序列不同），或引物方向填反。</li>
+      <li><b>Primer-BLAST 打不开或一直 Submitted</b>：NCBI 排队时较慢，刷新一次即可；若一直停在 Submitted 或提示未找到产物，多半是物种或转录本选错（不同剪接变体序列不同）。</li>
     </ul>
   </div>
 </section>

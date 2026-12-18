@@ -13,6 +13,8 @@ goto setup
 echo 正在启动 PrimerLab，浏览器会自动打开……
 echo 使用期间请不要关掉这个黑色窗口，关掉即停止服务。
 echo.
+runtime\python.exe -c "import flask, werkzeug, Bio, openpyxl" >nul 2>&1
+if errorlevel 1 goto envbroken
 runtime\python.exe app.py %*
 goto done
 
@@ -65,6 +67,23 @@ echo      并把这个文件夹加入信任（白名单）；
 echo   2. 临时关闭杀毒软件，重新解压一次压缩包；
 echo   3. 装一个正式版 Python 3.8 以上（python.org，安装时勾选 Add to PATH），
 echo      再双击本文件，程序会自己建环境（需要联网）。
+echo.
+call :write_diag
+pause
+exit /b 1
+
+:envbroken
+echo.
+echo 【错误】程序自带的运行环境和程序文件不匹配。
+echo.
+echo 常见原因只有两个：
+echo   1. 这个文件夹里混进了旧版本的文件（以前解压过旧版，这次直接覆盖解压）；
+echo   2. 个别文件被杀毒软件隔离或删除了。
+echo.
+echo 处理办法（按顺序）：
+echo   1. 关掉本窗口，把整个 PrimerLab_引物工具 文件夹删掉；
+echo   2. 重新把最新的压缩包「全部解压缩」到一个空文件夹（不要覆盖旧文件夹）；
+echo   3. 再双击 启动引物工具.bat 。
 echo.
 call :write_diag
 pause
@@ -123,6 +142,12 @@ set "OUT=%~dp0启动诊断.txt"
 >> "%OUT%" echo .venv 文件夹: %S_VE%
 >> "%OUT%" echo 系统 python:
 >> "%OUT%" 2>&1 where python
+if exist "runtime\python.exe" call :depdiag
 >> "%OUT%" echo ----------------------------------------
 echo （已生成 启动诊断.txt，如仍未解决请把它发回来）
+goto :eof
+
+:depdiag
+>> "%OUT%" echo 依赖自检:
+>> "%OUT%" 2>&1 runtime\python.exe -c "import importlib.metadata as m;print('flask',m.version('flask'),'/ werkzeug',m.version('werkzeug'))"
 goto :eof

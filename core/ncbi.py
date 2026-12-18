@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -23,14 +24,55 @@ _lock = threading.Lock()
 _last_call = [0.0]
 
 
+def _build_opener():
+    """默认直连，不走系统代理。
+
+    Windows 的代理设置（注册表里的 ProxyServer）经常是代理软件关掉之后的残留，
+    urllib 会照读不误，结果所有请求都 ConnectionRefused——而浏览器/curl 却是好的，
+    表现就是「明明能上网，工具却提示连不上 NCBI」。
+    确实需要代理的话，启动前设环境变量 PRIMERLAB_PROXY=http://127.0.0.1:端口。
+    """
+    proxy = os.environ.get("PRIMERLAB_PROXY", "").strip()
+    handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy} if proxy else {})
+    return urllib.request.build_opener(handler)
+
+
+_OPENER = _build_opener()
+
+
 class NCBIError(RuntimeError):
     pass
+
+
+def _friendly_error(exc) -> str:
+    """把底层异常翻译成人话，方便直接显示给用户"""
+    if isinstance(exc, NCBIError):  # 已经是人话了，别再包一层
+        return str(exc)
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code == 429:
+            return "NCBI 限流（请求太频繁），等几秒再试"
+        if exc.code in (502, 503, 504):
+            return "NCBI 服务暂时不可用（HTTP %d），稍后重试" % exc.code
+        if exc.code == 404:
+            return "NCBI 找不到这条记录（HTTP 404）"
+        if exc.code == 400:
+            return "NCBI 不接受这个请求（HTTP 400），登录号可能不存在"
+        return "NCBI 返回错误 HTTP %d" % exc.code
+    text = str(exc)
+    low = text.lower()
+    if "timed out" in low or "timeout" in low:
+        return "连接 NCBI 超时，请检查网络后重试"
+    if "getaddrinfo" in low or "name or service" in low or "temporary failure" in low:
+        return "无法解析 NCBI 域名，请检查网络或 DNS"
+    if "connection" in low or "network" in low or "10061" in text or "10060" in text:
+        return "连不上 NCBI，请检查网络（是否开了代理/防火墙）"
+    return "网络错误：%s" % text[:80]
 
 
 def _fetch(url: str) -> str:
     """带限速与重试的 GET（NCBI 未授权密钥限 3 请求/秒）"""
     last_err = None
-    for attempt in range(3):
+    for attempt in range(5):
         with _lock:
             gap = time.time() - _last_call[0]
             if gap < 0.36:
@@ -38,12 +80,25 @@ def _fetch(url: str) -> str:
             _last_call[0] = time.time()
         try:
             req = urllib.request.Request(url, headers={"User-Agent": _UA})
-            with urllib.request.urlopen(req, timeout=45) as resp:
+            with _OPENER.open(req, timeout=45) as resp:
                 return resp.read().decode("utf-8", "ignore")
+        except urllib.error.HTTPError as exc:  # 限流/服务端错误才有必要重试
+            last_err = exc
+            if exc.code in (429, 502, 503, 504):
+                wait = 2.0 + attempt * 2
+                try:
+                    ra = exc.headers.get("Retry-After")
+                    if ra:
+                        wait = max(wait, float(ra))
+                except Exception:
+                    pass
+                time.sleep(min(wait, 15))
+                continue
+            break
         except Exception as exc:  # 网络抖动重试
             last_err = exc
             time.sleep(1.2 + attempt)
-    raise NCBIError("连接 NCBI 失败：%s" % last_err)
+    raise NCBIError(_friendly_error(last_err))
 
 
 def _eutil(endpoint: str, params: dict) -> str:
@@ -258,16 +313,21 @@ def fetch_transcript(accession: str, use_cache: bool = True) -> dict:
                 return json.load(fh)
         except Exception:
             pass
-    txt = _eutil("efetch.fcgi", {"db": "nuccore", "id": acc, "rettype": "gb", "retmode": "text"})
-    if "LOCUS" not in txt[:200]:
-        raise NCBIError("未能获取 %s 的序列记录" % acc)
+    txt = ""
+    for rettype in ("gb", "gbwithparts"):  # 少数记录 gb 拿不到，换 gbwithparts 再试
+        txt = _eutil("efetch.fcgi", {"db": "nuccore", "id": acc, "rettype": rettype, "retmode": "text"})
+        if "LOCUS" in txt[:300]:
+            break
+    else:
+        snippet = " ".join(txt.split())[:120] or "（空响应）"
+        raise NCBIError("NCBI 没有返回 %s 的序列：%s" % (acc, snippet))
     data = _parse_genbank(txt)
     with open(cache_file, "w", encoding="utf-8") as fh:
         json.dump(data, fh)
     return data
 
 
-def fetch_many(accessions: list, workers: int = 3) -> list:
+def fetch_many(accessions: list, workers: int = 2) -> list:
     """并发抓取（限速在 _fetch 内部保证）"""
     out = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -275,11 +335,57 @@ def fetch_many(accessions: list, workers: int = 3) -> list:
         for fut, acc in futures.items():
             try:
                 out.append(fut.result())
-            except Exception:
-                out.append({"accession": acc, "error": "获取失败"})
+            except Exception as exc:  # noqa: BLE001
+                out.append({"accession": acc, "error": _friendly_error(exc)})
     order = {a: i for i, a in enumerate(accessions)}
     out.sort(key=lambda r: order.get(r["accession"], 99))
     return out
+
+
+PB_CGI = "https://www.ncbi.nlm.nih.gov/tools/primer-blast/primertool.cgi"
+
+
+def primer_blast_link(fwd: str, rev: str, organism: str, taxid, sequence: str = "") -> dict:
+    """把「两条引物 + 物种」交给 NCBI Primer-BLAST，返回结果页链接。
+
+    两种检索方式：
+    - 给了 sequence：在这条模板序列上核对该对引物，报告产物位置与大小；
+    - sequence 为空：不带 INPUT_SEQUENCE，Primer-BLAST 直接在 ORGANISM 指定的
+      RefSeq mRNA 全库里找这对引物能扩增出的所有模板（引物 → 产物，反查）。
+
+    NCBI 收到 GET 请求后会先返回一个 20 秒自动刷新的 Submitted 页，里面带 job_key；
+    那个短链接就是可以反复打开的结果页。解析不到时退回到长链接本身（浏览器打开同样会提交）。
+    """
+    org = ("%s (taxid:%s)" % (organism, taxid)) if taxid else (organism or "")
+    params = {
+        "CMD": "request",
+        "PAGE_TYPE": "Search",
+        "PROGRAM": "blastn",
+        "MEGABLAST": "on",
+        "PRIMER_SPECIFICITY_DATABASE": "refseq_mrna",
+        "ORGANISM": org,
+        "PRIMER_TASK": "generic",
+        "PRIMER_PICK_LEFT_PRIMER": "2",      # 2 = 用我给的引物，不重新设计
+        "PRIMER_PICK_INTERNAL_OLIGO": "3",
+        "PRIMER_PICK_RIGHT_PRIMER": "2",
+        "PRIMER_LEFT_INPUT": fwd,
+        "PRIMER_RIGHT_INPUT": rev,
+        "SEARCH_SPECIFIC_PRIMER": "on",      # 打开特异性检查，才会出 Products on target templates
+        "NUM_TARGETS_WITH_PRIMERS": "10",
+        "MAX_TARGET_PER_TEMPLATE": "5000",
+    }
+    if sequence:
+        params["INPUT_SEQUENCE"] = sequence
+    long_url = PB_CGI + "?" + urllib.parse.urlencode(params)
+    html = _fetch(long_url)
+
+    m = re.search(r"""URL=(https?://[^"'>\s]*job_key=[A-Za-z0-9_-]+)""", html)
+    if m:
+        return {"url": m.group(1), "cached": False}
+    m = re.search(r"job_key=([A-Za-z0-9_-]+)", html)
+    if m:
+        return {"url": PB_CGI + "?CMD=Get&job_key=" + m.group(1), "cached": False}
+    return {"url": long_url, "cached": False}
 
 
 def summarize(t: dict) -> dict:

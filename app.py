@@ -218,6 +218,63 @@ def verify():
     return jsonify(res)
 
 
+@app.post("/api/blast")
+def blast():
+    """序列检索：把模板序列和两条引物交给 NCBI Primer-BLAST，返回结果页链接"""
+    data = request.get_json(force=True, silent=True) or {}
+    f = verify_mod.clean_primer(data.get("fwd", ""))
+    r = verify_mod.clean_primer(data.get("rev", ""))
+    if len(f) < 15 or len(r) < 15:
+        return jsonify({"ok": False, "error": "正向和反向引物都要填，且长度 ≥15 nt"}), 400
+
+    org_raw = data.get("organism")
+    organism = "Homo sapiens" if org_raw is None else str(org_raw).strip()
+    taxid = data.get("taxid")
+    if not organism and not taxid:
+        return jsonify({"ok": False, "error": "请先选择物种，Primer-BLAST 需要限定物种范围"}), 400
+
+    seq = verify_mod.clean_primer(data.get("sequence") or "")
+    acc = (data.get("accession") or "").strip()
+    gene = (data.get("gene") or "").strip()
+    title = ""
+
+    # 全库反查：只给引物，不给模板，让 Primer-BLAST 在物种全部 mRNA 里找靶标
+    whole = bool(data.get("whole"))
+    if whole:
+        seq = ""
+        acc = gene = ""
+
+    if not whole and len(seq) < 30:  # 前端没带序列（只填了基因名/登录号）时自己取一次
+        try:
+            if not acc:
+                if not gene:
+                    return jsonify({"ok": False, "error": "请先按基因查到转录本，或粘贴模板序列"}), 400
+                exclude = None if organism else [o["value"] for o in ncbi.ORGANISMS]
+                rows = ncbi.search_transcripts(gene, organism, exclude)
+                if not rows:
+                    return jsonify({"ok": False, "error": "没有找到 %s 的转录本" % gene}), 404
+                acc = rows[0]["accession"]
+            t = ncbi.fetch_transcript(acc)
+            seq = verify_mod.clean_primer(t["seq"])
+            acc = t["accession"]
+            title = (t.get("definition") or "")[:90]
+        except ncbi.NCBIError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 502
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"ok": False, "error": "获取模板序列失败：%s" % exc}), 502
+
+    try:
+        res = ncbi.primer_blast_link(f, r, organism, taxid, seq)
+    except ncbi.NCBIError as exc:
+        return jsonify({"ok": False, "error": "提交 Primer-BLAST 失败：" + str(exc)}), 502
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": "提交 Primer-BLAST 失败：%s" % exc}), 502
+
+    res.update({"ok": True, "accession": acc, "title": title,
+                "template_len": len(seq), "organism": organism, "whole": whole})
+    return jsonify(res)
+
+
 # ---------------------------------------------------------------- 引物库
 @app.get("/api/library")
 def library_list():

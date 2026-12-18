@@ -268,6 +268,13 @@ select { cursor: pointer; }
   white-space: nowrap;
 }
 .tx-meta b { font-weight: 600; color: var(--ink-2); }
+.tx-err {
+  color: #c0392b;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tx-loading { display: inline-flex; align-items: center; gap: 6px; }
 .tx-loading .spin { width: 11px; height: 11px; border-width: 1.5px; }
 .tag-pred {
@@ -485,72 +492,6 @@ select { cursor: pointer; }
 .b-G { color: #a16207; }
 .b-C { color: #1d4ed8; }
 
-/* ---------------- 核对结果 ---------------- */
-.grid-2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
-}
-.sub {
-  border: 1px solid var(--line-soft);
-  border-radius: 11px;
-  padding: 13px 14px;
-  background: #fbfcfd;
-}
-.sub-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  letter-spacing: .4px;
-  margin-bottom: 9px;
-}
-.acc-select { width: 100%; margin-top: 9px; }
-.acc-select[hidden] { display: none; }
-
-.prim-inputs {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  gap: 14px;
-  align-items: end;
-}
-.prim-inputs input { width: 100%; }
-
-.verdict {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 15px 18px;
-  border-radius: 12px;
-  margin-bottom: 14px;
-  border: 1px solid transparent;
-}
-.verdict.ok { background: var(--green-soft); border-color: #c7e8d3; color: var(--green); }
-.verdict.warn { background: var(--amber-soft); border-color: #f4dfba; color: var(--amber); }
-.verdict.err { background: var(--red-soft); border-color: #f6cfcc; color: var(--red); }
-.verdict .big { font-size: 15px; font-weight: 700; }
-.verdict .why { font-size: 12.5px; opacity: .9; }
-
-.metric-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.metric {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
-  background: #fff;
-}
-.metric .k { font-size: 11.5px; color: var(--muted); }
-.metric .v {
-  font-size: 17px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  margin-top: 1px;
-}
-.metric .u { font-size: 11.5px; font-weight: 400; color: var(--muted); margin-left: 3px; }
-
 table.data {
   width: 100%;
   border-collapse: collapse;
@@ -573,21 +514,6 @@ table.data td {
 }
 table.data tr:last-child td { border-bottom: 0; }
 table.data tbody tr:hover { background: #fafcfc; }
-
-.issue-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 7px; }
-.issue-list li {
-  display: flex;
-  gap: 9px;
-  align-items: flex-start;
-  font-size: 12.8px;
-  padding: 9px 12px;
-  border-radius: 9px;
-  background: #f8fafb;
-  border: 1px solid var(--line-soft);
-}
-.issue-list li.error { background: var(--red-soft); border-color: #f6cfcc; color: #8f1a1a; }
-.issue-list li.warn { background: var(--amber-soft); border-color: #f4dfba; color: #8a4a0a; }
-.issue-list .mark { font-weight: 700; flex: none; }
 
 /* ---------------- 说明 ---------------- */
 .prose h2 { font-size: 16px; margin: 0 0 10px; }
@@ -628,6 +554,42 @@ table.data tbody tr:hover { background: #fafcfc; }
   min-width: 110px;
 }
 .manual input#m-seq { min-width: 200px; flex: 2; }
+
+/* ---------------- 序列检索 ---------------- */
+.blast-org {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.blast-org .org { width: 240px; }
+.blast-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 12px;
+  align-items: end;
+}
+.blast-inputs input { width: 100%; }
+.blast-tip { margin: 12px 0 0; }
+.link-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid #bfe3cf;
+  background: var(--green-soft);
+  border-radius: 12px;
+}
+.link-card .big { font-size: 15px; font-weight: 600; color: var(--green); }
+.link-card .why { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
+.link-url {
+  margin-top: 12px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
 
 /* ---------------- 其他 ---------------- */
 .loading {
@@ -670,8 +632,6 @@ table.data tbody tr:hover { background: #fafcfc; }
   .topbar { gap: 12px; padding: 0 16px; height: auto; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
   .conn { display: none; }
   main { padding: 16px 14px 60px; }
-  .grid-2 { grid-template-columns: 1fr; }
-  .prim-inputs { grid-template-columns: 1fr; }
   .searchbar { flex-wrap: wrap; }
   .searchbar .org { width: 100%; }
 }

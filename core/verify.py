@@ -7,9 +7,17 @@ _CLEAN = set("ACGTUNRYKMSWBDHV")
 
 
 def clean_primer(text: str) -> str:
+    """只保留碱基字符。
+
+    粘贴 FASTA 时把 ">" 开头的标题行整行丢掉，否则标题里的字母（N、T、M…）
+    会被当成碱基混进来，导致模板坐标整体错位。
+    """
     if not text:
         return ""
-    return "".join(c for c in text.upper() if c in _CLEAN)
+    body = "\n".join(
+        ln for ln in str(text).splitlines() if not ln.lstrip().startswith((">", ";"))
+    )
+    return "".join(c for c in body.upper() if c in _CLEAN)
 
 
 def _find_all(haystack: str, needle: str) -> list:
