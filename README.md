@@ -4,6 +4,8 @@
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776ab.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-web-000000.svg?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 
+> **EN:** A local primer lookup / design tool that condenses NCBI search → species → CDS → primer pick → Primer-BLAST verification into three steps.
+
 按《引物查找及核对》的操作流程做成的本地小工具：把「NCBI 找基因 → 选种属 → 进 mRNA → 找 CDS → Pick Primers → 挑产物小于 200 bp 的引物 → Primer-BLAST 验证」这一串手工点击，压缩成三步。
 
 ## 启动
