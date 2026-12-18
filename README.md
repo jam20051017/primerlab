@@ -1,5 +1,9 @@
 # PrimerLab · 引物查找 / 设计 / 序列检索
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.9%2B-3776ab.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-web-000000.svg?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
+
 按《引物查找及核对》的操作流程做成的本地小工具：把「NCBI 找基因 → 选种属 → 进 mRNA → 找 CDS → Pick Primers → 挑产物小于 200 bp 的引物 → Primer-BLAST 验证」这一串手工点击，压缩成三步。
 
 ## 启动
@@ -111,3 +115,12 @@ data/library.json      我的引物库
   但浏览器却正常。确实需要代理时，先设置环境变量 `PRIMERLAB_PROXY=http://127.0.0.1:10808` 再启动。
 - 本工具的特异性判断只到「目标转录本」层面，全基因组特异性请点结果里的 Primer-BLAST ↗ 按钮确认。
 - 设计结果是候选，正式下单前建议至少用 Primer-BLAST 过一遍，并在实验里跑熔解曲线。
+
+
+---
+
+## ⭐ 支持这个项目
+
+如果它帮你省下了时间，欢迎点个 **Star**，也欢迎提 Issue 或 PR —— 这能让更多需要它的人看到。
+
+- License: [MIT](./LICENSE)
